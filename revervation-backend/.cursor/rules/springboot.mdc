@@ -1,0 +1,347 @@
+---
+description: Spring Boot + Java 25 standards for revervation-backend
+alwaysApply: true
+---
+
+# Spring Boot — revervation-backend
+
+## Stack
+
+- Java **25** (`java.version` in `pom.xml`)
+- Spring Boot **4.0.6**
+- Spring Data JPA, Spring Web MVC, PostgreSQL, springdoc-openAPI 3.0.2
+- `spring-boot-starter-validation` (required for `@Valid` + `@NotNull`/`@NotBlank` on records)
+- Base package: `co.car.mhurtado.revervation`
+
+## Project layout
+
+### Current structure
+
+```
+revervation-backend/
+├── pom.xml
+├── mvnw, mvnw.cmd
+├── .mvn/wrapper/
+├── src/main/java/co/car/mhurtado/revervation/
+│   └── RevervationBackendApplication.java
+├── src/main/resources/
+│   └── application.properties
+└── src/test/java/co/car/mhurtado/revervation/
+    └── RevervationBackendApplicationTests.java
+```
+
+### Target package layout (use when adding features)
+
+Place new code under `src/main/java/co/car/mhurtado/revervation/`:
+
+| Package | Responsibility |
+|---------|----------------|
+| `config` | `@Configuration`, security, OpenAPI, CORS |
+| `controller` | REST endpoints (`@RestController`) |
+| `dto` | Request/response types — **Java records only** |
+| `entity` | JPA entities (`@Entity`) |
+| `repository` | Spring Data interfaces (`JpaRepository`) |
+| `service` | Business logic (`@Service`) |
+| `exception` | Custom exceptions, `@ControllerAdvice`, Problem Details |
+| `mapper` | Entity ↔ DTO mapping (MapStruct or manual) |
+
+Do not put business logic in controllers. Do not expose entities directly from the API; map to/from DTOs in the service layer.
+
+## Naming
+
+- **Classes, methods, fields, parameters, enums, and records**: English only (`createReservation`, not `crearReserva`).
+- **Packages**: lowercase, match base package (`co.car.mhurtado.revervation.controller`).
+- REST paths: kebab-case plural nouns (`/api/v1/reservations`).
+- Constants: `UPPER_SNAKE_CASE`.
+
+## Java 25 & style
+
+### Constructor injection
+
+- Prefer **constructor injection** with `final` dependencies; avoid field `@Autowired`.
+
+```java
+@Service
+public class ReservationService {
+
+    private final ReservationRepository repository;
+
+    public ReservationService(ReservationRepository repository) {
+        this.repository = repository;
+    }
+}
+```
+
+### Records for DTOs / value objects
+
+- Use **records** for immutable DTOs and value objects; avoid Lombok on DTOs.
+- Use record compact constructors for defensive validation.
+- Use **record patterns** (Java 21+) in `instanceof` checks and `switch` when pattern-matching DTOs.
+
+```java
+// Record pattern with instanceof
+if (obj instanceof ReservationResponse(var id, var status)) {
+    System.out.println("Reservation " + id + " is " + status);
+}
+
+// Record pattern in switch
+switch (notification) {
+    case EmailNotification(var to, var subject) -> sendEmail(to, subject);
+    case SmsNotification(var phone, var text)  -> sendSms(phone, text);
+}
+```
+
+### Virtual threads (Java 21+)
+
+- Enable virtual threads in `application.properties`:
+  ```properties
+  spring.threads.virtual.enabled=true
+  ```
+- Prefer virtual-thread-friendly patterns: avoid `synchronized`, use `ReentrantLock` or `StampedLock` when needed.
+- Let Spring Boot configure the task executors — they will automatically use virtual threads when enabled.
+
+### Pattern matching & switch expressions
+
+- Use `switch` expressions and pattern matching where they improve readability.
+
+```java
+public String describeStatus(ReservationStatus status) {
+    return switch (status) {
+        case CONFIRMED -> "Reservation confirmed";
+        case CANCELLED -> "Reservation cancelled";
+        case PENDING   -> "Awaiting confirmation";
+    };
+}
+```
+
+- Use **sealed classes/interfaces** for controlled hierarchies (e.g., notification types, status variants).
+
+```java
+public sealed interface Notification permits EmailNotification, SmsNotification {}
+
+public record EmailNotification(String to, String subject, String body) implements Notification {}
+public record SmsNotification(String phone, String text) implements Notification {}
+```
+
+### Text blocks
+
+- Prefer **text blocks** for multi-line SQL, JSON, or HTML strings.
+
+```java
+String sql = """
+    SELECT r FROM Reservation r
+    WHERE r.roomId = :roomId
+    AND r.startAt >= :from
+    AND r.endAt <= :to
+    """;
+```
+
+### Optional & var
+
+- Use `Optional` only as a return type, not in fields or API payloads.
+- Prefer `var` only when the type is obvious from the right-hand side.
+
+
+### Helpful NullPointerExceptions (Java 15+)
+
+- JVM will tell you exactly which variable was null; keep stack traces clean and avoid wrapping NPEs in `if (x == null)` checks everywhere.
+
+### Validation
+
+- Enable validation: `@Valid` on request bodies; constraints on record components (`@NotNull`, `@NotBlank`, etc.).
+
+## DTOs (records)
+
+- One record per API shape (e.g. `CreateReservationRequest`, `ReservationResponse`).
+- Request records: validation annotations on components.
+- Response records: no persistence or framework-specific types in public fields.
+- Use compact constructors for defensive validation and normalization.
+- Map entity ↔ DTO in the **service** or **mapper** layer, not in controllers.
+
+Examples:
+
+```java
+public record CreateReservationRequest(
+    @NotNull Long roomId,
+    @NotNull @Future Instant startAt,
+    @NotNull @Future Instant endAt
+) {
+    /**
+     * Compact constructor: validates business invariant at construction time.
+     */
+    public CreateReservationRequest {
+        if (!endAt.isAfter(startAt)) {
+            throw new IllegalArgumentException("endAt must be after startAt");
+        }
+    }
+}
+```
+
+```java
+public record ReservationResponse(
+    Long id,
+    Long roomId,
+    Instant startAt,
+    Instant endAt,
+    ReservationStatus status,
+    Instant createdAt
+) {}
+```
+
+## Javadoc
+
+- Every **public** class, interface, enum, record, and **public** method must have up-to-date Javadoc.
+- Describe purpose, parameters (`@param`), return value (`@return`), and checked/declared exceptions (`@throws`) when applicable.
+- Keep Javadoc in English; sync docs when signatures or behavior change.
+- Private methods: Javadoc only when behavior is non-obvious.
+
+Example:
+
+```java
+/**
+ * Creates a reservation if the room is available for the given interval.
+ *
+ * @param request validated reservation data
+ * @return the created reservation as a response DTO
+ * @throws RoomNotAvailableException when the room overlaps an existing booking
+ */
+public ReservationResponse createReservation(CreateReservationRequest request);
+```
+
+## Spring Boot practices
+
+### Controllers
+
+- Thin; delegate to services; return `ResponseEntity` when status/body vary; use correct HTTP verbs and status codes.
+- Map endpoints with `@Operation` and `@Tag` for springdoc-openAPI documentation.
+
+```java
+@RestController
+@RequestMapping("/api/v1/reservations")
+public class ReservationController {
+
+    private final ReservationService reservationService;
+
+    public ReservationController(ReservationService reservationService) {
+        this.reservationService = reservationService;
+    }
+
+    @PostMapping
+    @Operation(summary = "Create a new reservation")
+    public ResponseEntity<ReservationResponse> create(
+            @RequestBody @Valid CreateReservationRequest request) {
+        var response = reservationService.createReservation(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+}
+```
+
+### Services
+
+- `@Transactional` on write operations; read-only (`@Transactional(readOnly = true)`) for queries.
+- No web/HTTP types (`HttpServletRequest`, `HttpServletResponse`) in services.
+- Throw domain-specific exceptions; let the global handler translate them to HTTP responses.
+
+### Repositories
+
+- Spring Data interfaces only; no business rules in repositories.
+- Use `Optional` return for finders that may return zero results.
+- Prefer derived query methods; fall back to `@Query` with JPQL when needed.
+
+### Entities
+
+- JPA annotations; `equals()` and `hashCode()` based on stable identifier only.
+- Lazy associations by default (`FetchType.LAZY`).
+- Use `@CreatedDate`, `@LastModifiedDate` with `@EntityListeners(AuditingEntityListener.class)`.
+
+### Exception handling — RFC 9457 (Problem Details)
+
+- Use **Spring Boot 4.x native Problem Details** (RFC 9457 / RFC 7807) via `@RestControllerAdvice`.
+- Return `ProblemDetail` or `ErrorResponse` from exception handlers.
+- Never leak stack traces to clients in production.
+
+```java
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(RoomNotAvailableException.class)
+    public ProblemDetail handleRoomNotAvailable(RoomNotAvailableException ex) {
+        var problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Room not available");
+        problem.setProperty("roomId", ex.getRoomId());
+        return problem;
+    }
+}
+```
+
+### Configuration
+
+- Secrets and environment-specific values via `application-{profile}.properties` / `application-{profile}.yml`, never hardcoded.
+- Use `@ConfigurationProperties` for typed, grouped configuration.
+
+### Testing
+
+- Slice tests (`@WebMvcTest`, `@DataJpaTest`) for focused testing; `@SpringBootTest` for integration.
+- Meaningful assertions — prefer AssertJ fluent assertions.
+- Use testcontainers for PostgreSQL in integration tests.
+
+```java
+@WebMvcTest(ReservationController.class)
+class ReservationControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private ReservationService reservationService;
+
+    @Test
+    void create_shouldReturn201() throws Exception {
+        var request = new CreateReservationRequest(1L, Instant.now(), Instant.now().plus(1, ChronoUnit.HOURS));
+        var response = new ReservationResponse(1L, 1L, request.startAt(), request.endAt(), CONFIRMED, Instant.now());
+
+        given(reservationService.createReservation(any())).willReturn(response);
+
+        mockMvc.perform(post("/api/v1/reservations")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""    
+                                {
+                                    "roomId": 1,
+                                    "startAt": "2026-06-01T10:00:00Z",
+                                    "endAt": "2026-06-01T12:00:00Z"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(1));
+    }
+}
+```
+
+## Persistence
+
+- PostgreSQL is the runtime database; configure URL, user, and password in `application.properties` or profile-specific files.
+- Use **Flyway** for schema migrations — **never** rely on `spring.jpa.hibernate.ddl-auto=update` in production.
+- Place migration scripts in `src/main/resources/db/migration/` with standard naming: `V1__init.sql`, `V2__add_audit_columns.sql`.
+- Use `@Query` with named parameters for complex queries; avoid native queries unless performance demands it.
+
+```properties
+# application.properties
+spring.datasource.url=jdbc:postgresql://localhost:5432/revervation
+spring.datasource.username=${DB_USERNAME}
+spring.datasource.password=${DB_PASSWORD}
+spring.jpa.hibernate.ddl-auto=validate
+spring.jpa.open-in-view=false
+spring.threads.virtual.enabled=true
+```
+
+## What to avoid
+
+- Spanish (or mixed) identifiers in code.
+- Public methods without Javadoc.
+- Classes instead of records for DTOs.
+- Returning JPA entities from REST controllers.
+- Field injection, god classes, and logic in controllers or repositories.
+- `synchronized` blocks with virtual threads enabled (use `ReentrantLock` instead).
+- `ddl-auto=update` in production environments.
+- Exposing environment variables or secrets in code or logs.
