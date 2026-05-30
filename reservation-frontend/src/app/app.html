@@ -1,0 +1,20 @@
+<header class="app-header">
+  <h1>Reservation</h1>
+  <nav class="app-nav" aria-label="Navegación principal">
+    <a routerLink="/reservations" routerLinkActive="app-nav__link--active">
+      Reservas
+    </a>
+    <a
+      routerLink="/reservations/new"
+      routerLinkActive="app-nav__link--active"
+    >
+      Nueva reserva
+    </a>
+  </nav>
+</header>
+
+<main>
+  <router-outlet />
+</main>
+
+<app-toast />

@@ -1,0 +1,26 @@
+<div
+  class="toast-container"
+  aria-live="assertive"
+  aria-relevant="additions"
+  aria-atomic="true"
+>
+  @for (toast of toastService.toasts(); track toast.id) {
+    <div
+      class="toast"
+      [class.toast--error]="toast.type === 'error'"
+      [class.toast--success]="toast.type === 'success'"
+      [class.toast--info]="toast.type === 'info'"
+      role="alert"
+    >
+      <p class="toast__message">{{ toast.message }}</p>
+      <button
+        type="button"
+        class="toast__close"
+        [attr.aria-label]="'Cerrar notificación'"
+        (click)="toastService.dismiss(toast.id)"
+      >
+        ×
+      </button>
+    </div>
+  }
+</div>
