@@ -12,7 +12,7 @@ import jakarta.persistence.Table;
 @Entity
 @Table(name = "reservations")
 public class ReservationEntity {
-    
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -24,7 +24,7 @@ public class ReservationEntity {
     private LocalTime time;
 
     private String service;
-    
+
     private ReservationStatus status;
 
     public Long getId() {

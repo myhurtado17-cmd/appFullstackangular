@@ -1,11 +1,12 @@
 package co.car.mhurtado.revervation.service;
 
-import java.time.LocalDate;
-import java.time.LocalTime;
+import java.util.List;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import co.car.mhurtado.revervation.dto.CreateReservationRequest;
+import co.car.mhurtado.revervation.dto.ReservationResponse;
 import co.car.mhurtado.revervation.entity.ReservationEntity;
 import co.car.mhurtado.revervation.entity.ReservationStatus;
 import co.car.mhurtado.revervation.exception.ReservationAlreadyCancelledException;
@@ -26,45 +27,54 @@ public class ReservationService {
     }
 
     /**
-     * Creates a reservation when no other active reservation exists for the same date and time.
+     * Returns every reservation stored in the database.
      *
-     * @param customerName name of the customer
-     * @param date         reservation date
-     * @param time         reservation time
-     * @param service      requested service
-     * @return the persisted reservation
-     * @throws ReservationConflictException when an active reservation already occupies the slot
+     * @return all reservations as response DTOs
+     */
+    @Transactional(readOnly = true)
+    public List<ReservationResponse> findAllReservations() {
+        return reservationRepository.findAll().stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    /**
+     * Creates a reservation when no other active reservation exists for the same
+     * date and time.
+     *
+     * @param request validated reservation data
+     * @return the created reservation as a response DTO
+     * @throws ReservationConflictException when an active reservation already
+     *                                      occupies the slot
      */
     @Transactional
-    public ReservationEntity createReservation(
-            String customerName,
-            LocalDate date,
-            LocalTime time,
-            String service) {
-        if (reservationRepository.existsByDateAndTimeAndStatus(date, time, ReservationStatus.ACTIVE)) {
-            throw new ReservationConflictException(date, time);
+    public ReservationResponse createReservation(CreateReservationRequest request) {
+        if (reservationRepository.existsByDateAndTimeAndStatus(
+                request.date(), request.time(), ReservationStatus.ACTIVE)) {
+            throw new ReservationConflictException(request.date(), request.time());
         }
 
         var reservation = new ReservationEntity();
-        reservation.setCostumerName(customerName);
-        reservation.setDate(date);
-        reservation.setTime(time);
-        reservation.setService(service);
+        reservation.setCostumerName(request.customerName());
+        reservation.setDate(request.date());
+        reservation.setTime(request.time());
+        reservation.setService(request.service());
         reservation.setStatus(ReservationStatus.ACTIVE);
 
-        return reservationRepository.save(reservation);
+        return toResponse(reservationRepository.save(reservation));
     }
 
     /**
      * Cancels an existing reservation by its identifier.
      *
      * @param id reservation identifier
-     * @return the cancelled reservation
-     * @throws ReservationNotFoundException         when no reservation exists for the id
-     * @throws ReservationAlreadyCancelledException when the reservation is already cancelled
+     * @throws ReservationNotFoundException         when no reservation exists for
+     *                                              the id
+     * @throws ReservationAlreadyCancelledException when the reservation is already
+     *                                              cancelled
      */
     @Transactional
-    public ReservationEntity cancelReservation(Long id) {
+    public void cancelReservation(Long id) {
         var reservation = reservationRepository.findById(id)
                 .orElseThrow(() -> new ReservationNotFoundException(id));
 
@@ -73,6 +83,16 @@ public class ReservationService {
         }
 
         reservation.setStatus(ReservationStatus.CANCELLED);
-        return reservationRepository.save(reservation);
+        reservationRepository.save(reservation);
+    }
+
+    private ReservationResponse toResponse(ReservationEntity entity) {
+        return new ReservationResponse(
+                entity.getId(),
+                entity.getCostumerName(),
+                entity.getDate(),
+                entity.getTime(),
+                entity.getService(),
+                entity.getStatus());
     }
 }

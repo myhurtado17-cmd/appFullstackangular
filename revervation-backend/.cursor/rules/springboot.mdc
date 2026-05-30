@@ -15,7 +15,7 @@ alwaysApply: true
 
 ## Project layout
 
-### Current structure
+### Root structure
 
 ```
 revervation-backend/
@@ -23,29 +23,80 @@ revervation-backend/
 ├── mvnw, mvnw.cmd
 ├── .mvn/wrapper/
 ├── src/main/java/co/car/mhurtado/revervation/
-│   └── RevervationBackendApplication.java
 ├── src/main/resources/
-│   └── application.properties
+│   ├── application.properties
+│   └── db/migration/          # Flyway scripts (V1__init.sql, …)
 └── src/test/java/co/car/mhurtado/revervation/
-    └── RevervationBackendApplicationTests.java
+    ├── RevervationBackendApplicationTests.java
+    └── <package>/             # Mirror main packages (controller/, service/, …)
 ```
 
-### Target package layout (use when adding features)
+### Package structure
 
-Place new code under `src/main/java/co/car/mhurtado/revervation/`:
+All application code lives under the base package `co.car.mhurtado.revervation`.  
+Each layer is a **direct subpackage** — one folder per concern, no nested feature modules.
 
-| Package | Responsibility |
-|---------|----------------|
-| `config` | `@Configuration`, security, OpenAPI, CORS |
-| `controller` | REST endpoints (`@RestController`) |
-| `dto` | Request/response types — **Java records only** |
-| `entity` | JPA entities (`@Entity`) |
-| `repository` | Spring Data interfaces (`JpaRepository`) |
-| `service` | Business logic (`@Service`) |
-| `exception` | Custom exceptions, `@ControllerAdvice`, Problem Details |
-| `mapper` | Entity ↔ DTO mapping (MapStruct or manual) |
+```
+co.car.mhurtado.revervation/
+├── RevervationBackendApplication.java   # @SpringBootApplication entry point (root only)
+├── config/                              # Spring configuration beans
+├── controller/                          # REST API layer
+├── dto/                                 # API request/response records
+├── entity/                              # JPA persistence model
+├── repository/                          # Spring Data access
+├── service/                             # Business logic
+├── exception/                           # Domain errors + global handler
+└── mapper/                              # Entity ↔ DTO conversion (optional)
+```
 
-Do not put business logic in controllers. Do not expose entities directly from the API; map to/from DTOs in the service layer.
+### Package-to-folder mapping
+
+When adding or moving code, place each artifact in **exactly one** package:
+
+| Package | Folder | Place here | Do **not** place here |
+|---------|--------|------------|----------------------|
+| *(root)* | `revervation/` | `RevervationBackendApplication.java` | Controllers, services, entities |
+| `config` | `config/` | `@Configuration`, `@ConfigurationProperties`, security, OpenAPI, CORS, JPA auditing setup | Business logic, REST endpoints |
+| `controller` | `controller/` | `@RestController`, `@RequestMapping`, HTTP status mapping | `@Service`, `@Entity`, DTO mapping logic |
+| `dto` | `dto/` | Request/response **records** (`CreateReservationRequest`, `ReservationResponse`) | JPA entities, Spring annotations beyond validation |
+| `entity` | `entity/` | `@Entity` classes, domain enums used by persistence (`ReservationStatus`) | REST DTOs, repository interfaces |
+| `repository` | `repository/` | `JpaRepository` / `CrudRepository` interfaces, `@Query` methods | Business rules, HTTP types |
+| `service` | `service/` | `@Service` classes, `@Transactional` methods, entity ↔ DTO mapping (unless using `mapper/`) | `@RestController`, direct DB access outside repositories |
+| `exception` | `exception/` | Custom runtime exceptions, `@RestControllerAdvice` / `GlobalExceptionHandler` | Generic utilities unrelated to errors |
+| `mapper` | `mapper/` | MapStruct `@Mapper` interfaces or dedicated mapper classes | Controllers, repositories |
+
+### Example layout (reservation feature)
+
+```
+co.car.mhurtado.revervation/
+├── RevervationBackendApplication.java
+├── controller/
+│   └── ReservationController.java
+├── dto/
+│   ├── CreateReservationRequest.java
+│   └── ReservationResponse.java
+├── entity/
+│   ├── ReservationEntity.java
+│   └── ReservationStatus.java
+├── repository/
+│   └── ReservationRepository.java
+├── service/
+│   └── ReservationService.java
+└── exception/
+    ├── GlobalExceptionHandler.java
+    ├── ReservationNotFoundException.java
+    ├── ReservationConflictException.java
+    ├── ReservationAlreadyCancelledException.java
+    └── ReservationBusinessException.java
+```
+
+### Placement rules
+
+- **One public top-level type per file**; file name must match the type (`ReservationService.java` → `class ReservationService`).
+- **Feature naming**: prefix related types with the domain noun (`Reservation*` for the reservation bounded context).
+- **Tests mirror main packages**: `src/test/java/co/car/mhurtado/revervation/controller/ReservationControllerTest.java`.
+- **Resources stay out of Java packages**: SQL migrations in `src/main/resources/db/migration/`, config in `application*.properties` / `application*.yml`.
+- Do not put business logic in controllers. Do not expose entities directly from the API; map to/from DTOs in the service (or `mapper`) layer.
 
 ## Naming
 
